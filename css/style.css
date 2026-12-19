@@ -173,6 +173,7 @@ a { color: inherit; }
   z-index: 2;
 }
 .sheet-grip { display: none; }
+.sheet-mini, .sheet-min-btn { display: none; }
 .view {
   flex: 1; min-height: 0;
   overflow-y: auto; overscroll-behavior: contain;
@@ -431,7 +432,29 @@ mark { background: var(--primary-soft); color: var(--heading); border-radius: 3p
     touch-action: none; cursor: grab;
   }
   .sheet-grip span { width: 44px; height: 5px; border-radius: 99px; background: var(--line); }
-  .list-toolbar { padding: 4px 16px 10px; border-top: 0; touch-action: none; }
+  .list-toolbar { padding: 4px 12px 10px 16px; border-top: 0; touch-action: none; }
+  .toolbar-right { gap: 8px; }
+
+  /* 목록 최소로 접기: 접기 버튼 → 한 줄짜리 막대만 남김 */
+  .sheet-min-btn {
+    display: inline-grid; place-items: center; flex: none;
+    width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface); color: var(--heading);
+  }
+  .sheet-min-btn .ico { width: 18px; height: 18px; }
+  .sheet-mini {
+    display: none; flex: none;
+    align-items: center; justify-content: space-between;
+    height: 48px; padding: 0 16px;
+    border: 0; background: transparent; color: var(--heading);
+    touch-action: none; text-align: left;
+  }
+  .mini-label { font-size: 14px; font-weight: 600; color: var(--text); }
+  .mini-label strong { font-size: 16px; font-weight: 800; color: var(--heading); font-variant-numeric: tabular-nums; }
+  .mini-open { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--primary); }
+  .mini-open .ico { width: 18px; height: 18px; }
+  .panel.is-min .sheet-mini { display: flex; }
+  .panel.is-min .sheet-grip { display: none; }
   .back-btn { border-top: 0; padding: 6px 12px 10px; }
   .item { padding: 13px 16px; }
   .notice { margin: 10px 16px 0; }

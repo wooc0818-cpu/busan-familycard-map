@@ -239,7 +239,7 @@
     }
     closeDetail({ silent: true });
     apply({ fit: isDistrict });
-    if (MOBILE.matches && state.sheet === 'peek') setSheet('half');
+    if (MOBILE.matches && (state.sheet === 'peek' || state.sheet === 'min')) setSheet('half');
   }
   function syncChips() {
     // 각 칩 옆 숫자: 다른 조건은 그대로 두고 그 칩만 골랐을 때 나오는 수
@@ -328,6 +328,7 @@
     state.shown = computeShown();
     state.rendered = 0;
     el.count.textContent = state.shown.length.toLocaleString('ko-KR');
+    document.getElementById('mini-count').textContent = el.count.textContent;
     el.list.innerHTML = '';
 
     if (state.sort === 'distance' && !state.me) {
@@ -504,7 +505,7 @@
   el.q.addEventListener('input', () => {
     el.qClear.hidden = !el.q.value;
     runSearch();
-    if (MOBILE.matches && state.sheet === 'peek' && el.q.value) setSheet('half');
+    if (MOBILE.matches && (state.sheet === 'peek' || state.sheet === 'min') && el.q.value) setSheet('half');
   });
   el.q.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -606,6 +607,7 @@
   function snapHeights() {
     const full = el.panel.getBoundingClientRect().height || window.innerHeight - 40;
     return {
+      min: 48,
       peek: 82,
       half: Math.round(Math.min(window.innerHeight * 0.46, full)),
       full: Math.round(full),
@@ -619,13 +621,18 @@
     const h = snapHeights()[name];
     document.documentElement.style.setProperty('--sheet-visible', `${h}px`);
     el.locateFab.classList.toggle('hidden-by-sheet', name === 'full');
+    el.panel.classList.toggle('is-min', name === 'min');
   }
+  // 목록 최소로 접기 / 다시 펼치기
+  const sheetMini = $('sheet-mini');
+  $('sheet-min-btn').addEventListener('click', () => setSheet('min'));
+  sheetMini.addEventListener('click', (e) => { if (e.detail === 0) setSheet('half'); }); // 키보드로 누른 경우
   (function sheetDrag() {
     let startY = 0, startVisible = 0, lastY = 0, lastT = 0, vel = 0, moved = false, active = false;
-    const handles = [el.grip, el.listView.querySelector('.list-toolbar'), el.back];
+    const handles = [el.grip, sheetMini, el.listView.querySelector('.list-toolbar'), el.back];
     const onDown = (e) => {
       if (!MOBILE.matches) return;
-      if (e.target.closest('select, input, label') && e.currentTarget !== el.grip) return;
+      if (e.target.closest('select, input, label, .sheet-min-btn') && e.currentTarget !== el.grip) return;
       active = true; moved = false;
       startY = lastY = e.clientY; lastT = performance.now(); vel = 0;
       startVisible = snapHeights()[state.sheet];
@@ -640,7 +647,7 @@
       vel = (e.clientY - lastY) / Math.max(1, now - lastT);
       lastY = e.clientY; lastT = now;
       const s = snapHeights();
-      const vis = Math.max(s.peek - 20, Math.min(s.full, startVisible - dy));
+      const vis = Math.max(s.min - 10, Math.min(s.full, startVisible - dy));
       document.documentElement.style.setProperty('--sheet-visible', `${vis}px`);
     };
     const onUp = (e) => {
@@ -650,15 +657,16 @@
       const s = snapHeights();
       if (!moved) {
         // 손잡이를 톡 누르면 한 단계씩 열기
-        if (e.currentTarget === el.grip) setSheet(state.sheet === 'peek' ? 'half' : state.sheet === 'half' ? 'full' : 'half');
+        if (e.currentTarget === sheetMini) setSheet('half');
+        else if (e.currentTarget === el.grip) setSheet(state.sheet === 'peek' ? 'half' : state.sheet === 'half' ? 'full' : 'half');
         else setSheet(state.sheet);
         return;
       }
       const cur = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sheet-visible'));
       let target;
       if (vel < -0.5) target = cur > s.half ? 'full' : 'half';
-      else if (vel > 0.5) target = cur < s.half ? 'peek' : 'half';
-      else target = ['peek', 'half', 'full'].reduce((best, k) => (Math.abs(s[k] - cur) < Math.abs(s[best] - cur) ? k : best), 'peek');
+      else if (vel > 0.5) target = cur < s.peek ? 'min' : cur < s.half ? 'peek' : 'half';
+      else target = ['min', 'peek', 'half', 'full'].reduce((best, k) => (Math.abs(s[k] - cur) < Math.abs(s[best] - cur) ? k : best), 'peek');
       setSheet(target);
     };
     for (const h of handles) {
