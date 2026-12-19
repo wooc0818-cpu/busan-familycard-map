@@ -7,14 +7,43 @@
   const DATA_URL = 'data/merchants.json';
   const QUICK_DISTRICTS = ['남구', '부산진구'];
   const PAGE = 60;                 // 목록을 한 번에 그리는 개수
+  const LABEL_MIN_ZOOM = 17;       // 이 배율 이상 확대하면 지도 위 핀 아래에 업체명 표시
+  const NEARBY_RADIUS_M = 25;      // 같은 건물·인접 위치로 묶어 넘겨볼 거리(m)
   const MOBILE = window.matchMedia('(max-width: 760px)');
+
+  /* 업종별 표시 이름·색상·아이콘 */
+  const CAT_DISPLAY = {
+    '요식업등': '음식점·카페',
+    '세탁, 목욕업': '세탁·목욕',
+  };
+  const CAT_ICONS = {
+    food: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8M5 3v4a2 2 0 0 0 4 0V3M7 11v10M16 3v18M16 3c2.5 0 3.5 2 3.5 5s-1 5-3.5 5"/></svg>',
+    med: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    kids: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 10h.01M15 10h.01M9.5 14.5a3.5 3.5 0 0 0 5 0"/></svg>',
+    edu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v16H6.5A2.5 2.5 0 0 0 4 21V6.5ZM20 6.5A2.5 2.5 0 0 0 17.5 4H12v16h5.5a2.5 2.5 0 0 1 2.5 1V6.5Z"/></svg>',
+    etc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>',
+  };
+  function catDisplay(cat) {
+    return CAT_DISPLAY[cat] || cat || '기타';
+  }
+  function catStyle(cat) {
+    if (cat === '요식업등') return { color: '#F97316', icon: CAT_ICONS.food };
+    if (cat === '병의원' || cat === '한의원') return { color: '#10B981', icon: CAT_ICONS.med };
+    if (cat === '어린이집' || cat === '유치원') return { color: '#EC4899', icon: CAT_ICONS.kids };
+    if (cat === '학원' || cat === '체육시설' || cat === '문화시설') return { color: '#3B82F6', icon: CAT_ICONS.edu };
+    return { color: '#7B4AFF', icon: CAT_ICONS.etc };
+  }
 
   const $ = (id) => document.getElementById(id);
   const el = {
     app: $('app'), topbar: $('topbar'), panel: $('panel'), grip: $('sheet-grip'),
+    map: $('map'),
     q: $('q'), qClear: $('q-clear'), reset: $('reset'),
+    activeChips: $('active-chips'),
     dChips: $('district-chips'), cChips: $('category-chips'),
-    listView: $('list-view'), detailView: $('detail-view'), detail: $('detail'), back: $('back'),
+    listView: $('list-view'), detailView: $('detail-view'), detailBar: $('detail-bar'),
+    detail: $('detail'), back: $('back'), detailClose: $('detail-close'),
+    nearbyNav: $('nearby-nav'), nearbyPrev: $('nearby-prev'), nearbyNext: $('nearby-next'), nearbyPos: $('nearby-pos'),
     list: $('list'), more: $('list-more'), count: $('count'), sort: $('sort'), inView: $('in-view'),
     notice: $('notice'), updated: $('updated'),
     locateTop: $('locate-top'), locateFab: $('locate-fab'),
@@ -33,9 +62,10 @@
     terms: [],          // 검색어 조각 (공백 제거·소문자)
     rawTerms: [],       // 강조 표시용 원래 검색어 조각
     sort: 'name',
-    inView: true, // 기본: 지도 화면 안 업체만 목록에
+    inView: true,       // 기본: 지도 화면 안 업체만 목록에
     me: null,           // { lat, lng, acc }
     selectedId: null,
+    nearbyGroup: [],    // 같은 건물·인접 위치 업체 ID 목록
     sheet: 'peek',
     listScroll: 0,
   };
@@ -77,6 +107,16 @@
     if (/^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(s)) return `https://${s}`;
     return '';
   }
+  // 주소 끝부분에 업체명이 중복으로 붙은 경우 화면 표기만 깔끔하게 정리
+  function cleanDisplayAddress(m) {
+    let addr = String(m.address || m.clean_address || '').trim();
+    const name = String(m.name || '').trim();
+    if (addr && name && addr.endsWith(name)) {
+      const trimmed = addr.slice(0, -name.length).replace(/[\s,/-]+$/, '').trim();
+      if (trimmed.length >= 8) addr = trimmed;
+    }
+    return addr;
+  }
   let toastTimer;
   function toast(msg, ms = 3200) {
     el.toast.textContent = msg;
@@ -97,7 +137,6 @@
   }).setView([35.145, 129.075], 13);
   map.zoomControl.setPosition('bottomright');
 
-  // OpenStreetMap 기본 타일: API 키 없이 쓰고, 한국 지명이 한글로 나온다. 다크 모드는 CSS로 색을 뒤집는다.
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 기여자',
@@ -107,7 +146,7 @@
     chunkedLoading: true,
     showCoverageOnHover: false,
     spiderfyOnMaxZoom: true,
-    maxClusterRadius: (z) => (z >= 16 ? 36 : 56),
+    maxClusterRadius: (z) => (z >= 16 ? 34 : 54),
     disableClusteringAtZoom: 19,
     iconCreateFunction(c) {
       const n = c.getChildCount();
@@ -121,10 +160,36 @@
   });
   map.addLayer(cluster);
 
-  const pinIcon = L.divIcon({ className: '', html: '<div class="pin"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
-  const selIcon = L.divIcon({ className: '', html: '<div class="pin-selected"></div>', iconSize: [30, 30], iconAnchor: [15, 15] });
+  function createPinIcon(item) {
+    const st = catStyle(item.category);
+    return L.divIcon({
+      className: '',
+      html: `<div class="pin-wrap" style="--pin-color:${st.color}">
+        <div class="pin-dot">${st.icon}</div>
+        <span class="pin-label">${esc(item.name)}</span>
+      </div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+  }
+  function createSelectedIcon(item) {
+    const st = catStyle(item.category);
+    return L.divIcon({
+      className: '',
+      html: `<div class="pin-selected" style="--pin-color:${st.color}">${st.icon}</div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+  }
+
   const meIcon = L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
   let selMarker = null, meMarker = null, meCircle = null;
+
+  function syncZoomLabels() {
+    el.map.classList.toggle('show-labels', map.getZoom() >= LABEL_MIN_ZOOM);
+  }
+  map.on('zoomend', syncZoomLabels);
+  syncZoomLabels();
 
   /* 모바일에서 위쪽 막대와 아래 시트에 가리지 않는 지도 영역 */
   function visibleInsets() {
@@ -152,10 +217,8 @@
   }
 
   /* ───────── 데이터 ───────── */
-  // 2026-12-19 → 2026.12.19
   const dotDate = (s) => (s ? String(s).slice(0, 10).replace(/-/g, '.') : '');
 
-  // 자료가 마지막으로 바뀐 날짜와, 자동 업데이트가 마지막으로 확인한 날짜를 함께 보여 줌
   function showDataDate(meta) {
     const updated = dotDate(meta.updated_at);
     const checked = dotDate(meta.checked_at);
@@ -184,13 +247,13 @@
         ...m,
         lat: m.lat == null ? null : Number(m.lat),
         lng: m.lng == null ? null : Number(m.lng),
-        hay: norm(`${m.name} ${m.address} ${m.clean_address} ${m.benefit} ${m.category} ${m.district}`),
+        hay: norm(`${m.name} ${m.address} ${m.clean_address} ${m.benefit} ${m.category} ${catDisplay(m.category)} ${m.district}`),
         dist: null,
         marker: null,
       };
       if (hasGeo(item)) {
-        item.marker = L.marker([item.lat, item.lng], { icon: pinIcon, title: item.name, keyboard: false });
-        item.marker.bindTooltip(item.name, { direction: 'top', offset: [0, -8], className: 'name-tip' });
+        item.marker = L.marker([item.lat, item.lng], { icon: createPinIcon(item), title: item.name, keyboard: false });
+        item.marker.bindTooltip(item.name, { direction: 'top', offset: [0, -14], className: 'name-tip' });
         item.marker.on('click', () => select(item.id, { from: 'map' }));
       }
       state.byId.set(item.id, item);
@@ -201,7 +264,6 @@
     apply({ fit: false });
     el.loading.hidden = true;
 
-    // 처음에는 남구·부산진구가 한눈에 보이게
     requestAnimationFrame(() => {
       const quick = state.all.filter((m) => hasGeo(m) && QUICK_DISTRICTS.includes(m.district));
       fitTo(quick.map((m) => [m.lat, m.lng]), 14);
@@ -214,12 +276,13 @@
     for (const m of list) c.set(m[key], (c.get(m[key]) || 0) + 1);
     return c;
   }
-  function chipHTML(value, label, { quick = false, all = false } = {}) {
-    return `<button type="button" class="chip${quick ? ' quick' : ''}" data-value="${esc(value)}"${all ? ' data-all="1"' : ''} aria-pressed="false">${esc(label)} <span class="n"></span></button>`;
+  function chipHTML(value, label, { quick = false, all = false, dotColor = '' } = {}) {
+    const dot = dotColor ? `<span class="cat-dot" style="background:${dotColor}" aria-hidden="true"></span>` : '';
+    return `<button type="button" class="chip${quick ? ' quick' : ''}" data-value="${esc(value)}"${all ? ' data-all="1"' : ''} aria-pressed="false">${dot}${esc(label)} <span class="n"></span></button>`;
   }
   function buildChips() {
     const dCount = countBy(state.all, 'district');
-    const others = [...dCount.keys()].filter((d) => !QUICK_DISTRICTS.includes(d)).sort((a, b) => dCount.get(b) - dCount.get(a));
+    const others = [...dCount.keys()].filter((d) => d && !QUICK_DISTRICTS.includes(d)).sort((a, b) => dCount.get(b) - dCount.get(a));
     el.dChips.innerHTML =
       chipHTML('', '전체', { all: true }) +
       QUICK_DISTRICTS.map((d) => chipHTML(d, d, { quick: true })).join('') +
@@ -227,13 +290,14 @@
       others.map((d) => chipHTML(d, d)).join('');
 
     const cCount = countBy(state.all, 'category');
-    const cats = [...cCount.keys()].sort((a, b) => cCount.get(b) - cCount.get(a));
-    el.cChips.innerHTML = chipHTML('', '전체', { all: true }) + cats.map((c) => chipHTML(c, c)).join('');
+    const cats = [...cCount.keys()].filter(Boolean).sort((a, b) => cCount.get(b) - cCount.get(a));
+    el.cChips.innerHTML =
+      chipHTML('', '전체', { all: true }) +
+      cats.map((c) => chipHTML(c, catDisplay(c), { dotColor: catStyle(c).color })).join('');
 
     el.dChips.addEventListener('click', (e) => onChip(e, state.districts, true));
     el.cChips.addEventListener('click', (e) => onChip(e, state.categories, false));
 
-    // 데스크톱: 마우스 휠로 칩 줄을 가로로 넘기기
     for (const row of [el.dChips, el.cChips]) {
       row.addEventListener('wheel', (e) => {
         if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && row.scrollWidth > row.clientWidth) {
@@ -255,8 +319,28 @@
     apply({ fit: isDistrict });
     if (MOBILE.matches && (state.sheet === 'peek' || state.sheet === 'min')) setSheet('half');
   }
+  function renderActiveChips() {
+    const chips = [];
+    for (const d of state.districts) {
+      chips.push(`<button type="button" class="active-chip" data-kind="district" data-value="${esc(d)}">${esc(d)} <span class="x" aria-hidden="true">×</span></button>`);
+    }
+    for (const c of state.categories) {
+      chips.push(`<button type="button" class="active-chip" data-kind="category" data-value="${esc(c)}">${esc(catDisplay(c))} <span class="x" aria-hidden="true">×</span></button>`);
+    }
+    el.activeChips.innerHTML = chips.join('');
+    el.activeChips.hidden = chips.length === 0;
+  }
+  el.activeChips.addEventListener('click', (e) => {
+    const btn = e.target.closest('.active-chip');
+    if (!btn) return;
+    const { kind, value } = btn.dataset;
+    if (kind === 'district') state.districts.delete(value);
+    else if (kind === 'category') state.categories.delete(value);
+    closeDetail({ silent: true });
+    apply({ fit: kind === 'district' });
+  });
+
   function syncChips() {
-    // 각 칩 옆 숫자: 다른 조건은 그대로 두고 그 칩만 골랐을 때 나오는 수
     const byQuery = state.all.filter(matchQuery);
     const dCount = countBy(byQuery.filter((m) => !state.categories.size || state.categories.has(m.category)), 'district');
     const cCount = countBy(byQuery.filter((m) => !state.districts.size || state.districts.has(m.district)), 'category');
@@ -264,11 +348,11 @@
     paintChips(el.cChips, state.categories, cCount);
     const active = state.districts.size || state.categories.size || state.terms.length;
     el.reset.hidden = !active;
-    // 모바일 필터 버튼: 고른 칩 수를 배지로
     const picked = state.districts.size + state.categories.size;
     el.filterBadge.textContent = String(picked);
     el.filterBadge.hidden = picked === 0;
     el.filterToggle.classList.toggle('active', picked > 0);
+    renderActiveChips();
   }
 
   /* ───────── 모바일 필터 접기 ───────── */
@@ -332,9 +416,10 @@
   function itemHTML(m) {
     const dist = state.me && m.dist != null ? `<span class="item-dist">${fmtDist(m.dist)}</span>` : '';
     const nogeo = hasGeo(m) ? '' : ' · <span class="nogeo">지도 위치 없음</span>';
+    const st = catStyle(m.category);
     return `<li><button type="button" class="item${m.id === state.selectedId ? ' active' : ''}" data-id="${m.id}">
       <div class="item-top"><span class="item-name">${highlight(m.name)}</span>${dist}</div>
-      <div class="item-meta">${esc(m.category)} · ${esc(m.district)}${nogeo}</div>
+      <div class="item-meta"><span class="cat-dot" style="background:${st.color}" aria-hidden="true"></span><span>${esc(catDisplay(m.category))} · ${esc(m.district)}${nogeo}</span></div>
       <div class="item-benefit">${highlight(m.benefit || '혜택 정보 없음')}</div>
     </button></li>`;
   }
@@ -381,52 +466,89 @@
       return {
         naver: `https://map.naver.com/p/search/${q}`,
         kakao: `https://map.kakao.com/?q=${q}`,
-        label: '지도에서 찾기',
       };
     }
     const enc = encodeURIComponent(name);
     return {
-      // 웹: 주소 검색 결과에서 '길찾기'를 누르면 된다. 휴대폰: 네이버지도 앱이 있으면 앱 길찾기를 먼저 연다.
       naver: `https://map.naver.com/p/search/${encodeURIComponent(m.clean_address || m.address || name)}`,
       naverApp: `nmap://route/public?dlat=${m.lat}&dlng=${m.lng}&dname=${enc}&appname=${encodeURIComponent(location.hostname || 'familycard-map')}`,
       kakao: state.me
         ? `https://map.kakao.com/link/from/${encodeURIComponent('내 위치')},${state.me.lat},${state.me.lng}/to/${enc},${m.lat},${m.lng}`
         : `https://map.kakao.com/link/to/${enc},${m.lat},${m.lng}`,
-      label: '길찾기',
     };
   }
+  function findNearbyGroup(m) {
+    if (!hasGeo(m)) return [m.id];
+    const near = state.filtered
+      .filter((o) => hasGeo(o) && haversine(m, o) <= NEARBY_RADIUS_M)
+      .sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    if (!near.some((o) => o.id === m.id)) near.unshift(m);
+    return near.map((o) => o.id);
+  }
+  function syncNearbyNav() {
+    const total = state.nearbyGroup.length;
+    if (total <= 1) {
+      el.nearbyNav.hidden = true;
+      return;
+    }
+    const idx = Math.max(0, state.nearbyGroup.indexOf(state.selectedId));
+    el.nearbyPos.textContent = `${idx + 1} / ${total}`;
+    el.nearbyNav.hidden = false;
+  }
+  el.nearbyPrev.addEventListener('click', () => {
+    const total = state.nearbyGroup.length;
+    if (total <= 1) return;
+    const idx = state.nearbyGroup.indexOf(state.selectedId);
+    const nextId = state.nearbyGroup[(idx - 1 + total) % total];
+    select(nextId, { from: 'nearby', keepGroup: true });
+  });
+  el.nearbyNext.addEventListener('click', () => {
+    const total = state.nearbyGroup.length;
+    if (total <= 1) return;
+    const idx = state.nearbyGroup.indexOf(state.selectedId);
+    const nextId = state.nearbyGroup[(idx + 1) % total];
+    select(nextId, { from: 'nearby', keepGroup: true });
+  });
+
   function renderDetail(m) {
     const tel = telHref(m.phone);
     const home = homepageHref(m.homepage);
     const dl = directionLinks(m);
-    const distLine = state.me && m.dist != null ? `<p class="d-distance">내 위치에서 ${fmtDist(m.dist)}</p>` : '';
-    const addr = m.address || m.clean_address || '';
+    const st = catStyle(m.category);
+    const distBadge = state.me && m.dist != null ? `<span class="badge distance">${fmtDist(m.dist)}</span>` : '';
+    const addr = cleanDisplayAddress(m);
     el.detail.innerHTML = `
       <div class="d-body">
         <div class="d-badges">
-          <span class="badge cat">${esc(m.category)}</span>
+          <span class="badge cat" style="background:${st.color}">${esc(catDisplay(m.category))}</span>
           <span class="badge dist">${esc(m.district)}</span>
+          ${distBadge}
         </div>
         <h2 class="d-name">${esc(m.name)}</h2>
-        ${distLine}
         <div class="benefit">
           <span class="lbl">가족사랑카드 우대혜택</span>
           <p>${esc(m.benefit || '혜택 정보가 등록되어 있지 않아요.')}</p>
         </div>
+        <div class="d-actions-row">
+          <a class="action-btn${tel ? ' primary' : ' disabled'}" ${tel ? `href="${tel}"` : 'aria-disabled="true"'}>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>
+            <span>전화</span>
+          </a>
+          <a class="action-btn" href="${esc(dl.kakao)}" target="_blank" rel="noopener">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+            <span>카카오맵</span>
+          </a>
+          <a class="action-btn" href="${esc(dl.naver)}" target="_blank" rel="noopener"${dl.naverApp ? ` data-app="${esc(dl.naverApp)}"` : ''}>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+            <span>네이버지도</span>
+          </a>
+        </div>
         <ul class="d-rows">
           <li class="d-row"><span class="k">주소</span><span class="v">${esc(addr)}${hasGeo(m) ? '' : '<br><small>지도 좌표가 없어 지도에는 표시되지 않아요.</small>'}</span>
             <button type="button" class="copy-btn" data-copy="${esc(m.clean_address || addr)}">복사</button></li>
-          <li class="d-row"><span class="k">전화</span><span class="v">${tel ? `<a href="${tel}">${esc(m.phone)}</a>` : esc(m.phone || '정보 없음')}</span><span></span></li>
+          ${m.phone ? `<li class="d-row"><span class="k">전화</span><span class="v">${tel ? `<a href="${tel}">${esc(m.phone)}</a>` : esc(m.phone)}</span><span></span></li>` : ''}
           ${home ? `<li class="d-row"><span class="k">홈페이지</span><span class="v"><a href="${esc(home)}" target="_blank" rel="noopener">${esc(home.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></span><span></span></li>` : ''}
         </ul>
-        <div class="d-actions">
-          <a class="btn primary${tel ? '' : ' disabled'}" ${tel ? `href="${tel}"` : 'aria-disabled="true"'}>
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>
-            ${tel ? '전화 걸기' : '전화번호 없음'}
-          </a>
-          <a class="btn" href="${esc(dl.naver)}" target="_blank" rel="noopener"${dl.naverApp ? ` data-app="${esc(dl.naverApp)}"` : ''}>네이버지도 ${dl.label}</a>
-          <a class="btn" href="${esc(dl.kakao)}" target="_blank" rel="noopener">카카오맵 ${dl.label}</a>
-        </div>
         <p class="d-note">혜택 내용은 업체 사정에 따라 바뀔 수 있어요. 방문 전에 전화로 확인하고, 결제 전에 가족사랑카드를 보여 주세요.</p>
       </div>`;
   }
@@ -434,14 +556,12 @@
   el.detail.addEventListener('click', async (e) => {
     const appLink = e.target.closest('a[data-app]');
     if (appLink && IS_PHONE) {
-      // 앱을 먼저 열어 보고, 1.5초 안에 화면이 넘어가지 않으면 웹 지도를 연다
       e.preventDefault();
       const web = appLink.href;
       let left = false;
       const onHide = () => { if (document.hidden) left = true; };
       document.addEventListener('visibilitychange', onHide, { once: true });
       location.href = appLink.dataset.app;
-      // 시간이 지난 뒤의 새 창은 팝업 차단에 걸리므로 같은 탭에서 연다 (뒤로 가기로 돌아올 수 있음)
       setTimeout(() => { if (!left && !document.hidden) location.href = web; }, 1500);
       return;
     }
@@ -455,15 +575,17 @@
     }
   });
 
-  function select(id, { from = 'list' } = {}) {
+  function select(id, { from = 'list', keepGroup = false } = {}) {
     const m = state.byId.get(id);
     if (!m) return;
     collapseFilters();
     const wasDetail = !el.detailView.hidden;
     if (!wasDetail) state.listScroll = el.listView.scrollTop;
     state.selectedId = id;
+    if (!keepGroup) state.nearbyGroup = findNearbyGroup(m);
 
     renderDetail(m);
+    syncNearbyNav();
     el.listView.hidden = true;
     el.detailView.hidden = false;
     el.detailView.scrollTop = 0;
@@ -477,29 +599,39 @@
 
     if (hasGeo(m)) {
       const ll = [m.lat, m.lng];
-      if (selMarker) selMarker.setLatLng(ll);
-      else selMarker = L.marker(ll, { icon: selIcon, interactive: false, zIndexOffset: 1000, keyboard: false }).addTo(map);
-      // 지도에서 누른 경우 확대는 그대로 두고, 가려지지 않게만 옮긴다
-      requestAnimationFrame(() => focusOn(ll, from === 'map' ? Math.max(map.getZoom(), 15) : Math.max(map.getZoom(), 17)));
+      const icon = createSelectedIcon(m);
+      if (selMarker) {
+        selMarker.setLatLng(ll);
+        selMarker.setIcon(icon);
+      } else {
+        selMarker = L.marker(ll, { icon, interactive: false, zIndexOffset: 1000, keyboard: false }).addTo(map);
+      }
+      requestAnimationFrame(() => focusOn(ll, from === 'map' || from === 'nearby' ? Math.max(map.getZoom(), 15) : Math.max(map.getZoom(), 17)));
     } else if (selMarker) {
       map.removeLayer(selMarker); selMarker = null;
     }
-    el.back.focus({ preventScroll: true });
+    if (from !== 'nearby') el.back.focus({ preventScroll: true });
   }
-  function closeDetail({ silent = false } = {}) {
+  function closeDetail({ silent = false, foldSheet = false } = {}) {
     if (el.detailView.hidden) return;
     el.detailView.hidden = true;
     el.listView.hidden = false;
     el.listView.scrollTop = state.listScroll;
     state.selectedId = null;
+    state.nearbyGroup = [];
+    el.nearbyNav.hidden = true;
     el.list.querySelectorAll('.item.active').forEach((n) => n.classList.remove('active'));
     if (selMarker) { map.removeLayer(selMarker); selMarker = null; }
+    if (foldSheet && MOBILE.matches) setSheet('peek');
     if (!silent && history.state?.detail) history.back();
     else if (history.state?.detail) history.replaceState(null, '');
   }
   el.back.addEventListener('click', () => {
-    if (history.state?.detail) history.back(); // popstate에서 닫는다
+    if (history.state?.detail) history.back();
     else closeDetail({ silent: true });
+  });
+  el.detailClose.addEventListener('click', () => {
+    closeDetail({ silent: true, foldSheet: true });
   });
   window.addEventListener('popstate', () => {
     if (!el.detailView.hidden) closeDetail({ silent: true });
@@ -525,7 +657,6 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       el.q.blur();
-      // 엔터: 검색 결과가 모두 보이게 지도를 맞춘다
       setTimeout(() => {
         const pts = state.filtered.filter(hasGeo).map((m) => [m.lat, m.lng]);
         if (pts.length && state.terms.length) fitTo(pts, 16);
@@ -559,7 +690,6 @@
     state.inView = el.inView.checked;
     renderList();
   });
-  // 모바일: 지도를 끌거나 누르면 펼친 필터를 접어 지도를 넓게
   map.on('dragstart click', collapseFilters);
   map.on('moveend', debounce(() => { if (state.inView && el.detailView.hidden) renderList(); }, 120));
 
@@ -622,8 +752,8 @@
     const full = el.panel.getBoundingClientRect().height || window.innerHeight - 40;
     return {
       min: 48,
-      peek: 114, // 개수·정렬 줄 + '최신 업데이트' 날짜 줄까지 보이게
-      half: Math.round(Math.min(window.innerHeight * 0.46, full)),
+      peek: 154, // 개수·정렬 줄 + 첫 번째 참여업체 카드가 살짝 보이게
+      half: Math.round(Math.min(window.innerHeight * 0.50, full)),
       full: Math.round(full),
     };
   }
@@ -637,16 +767,15 @@
     el.locateFab.classList.toggle('hidden-by-sheet', name === 'full');
     el.panel.classList.toggle('is-min', name === 'min');
   }
-  // 목록 최소로 접기 / 다시 펼치기
   const sheetMini = $('sheet-mini');
   $('sheet-min-btn').addEventListener('click', () => setSheet('min'));
-  sheetMini.addEventListener('click', (e) => { if (e.detail === 0) setSheet('half'); }); // 키보드로 누른 경우
+  sheetMini.addEventListener('click', (e) => { if (e.detail === 0) setSheet('half'); });
   (function sheetDrag() {
     let startY = 0, startVisible = 0, lastY = 0, lastT = 0, vel = 0, moved = false, active = false;
-    const handles = [el.grip, sheetMini, el.listView.querySelector('.list-toolbar'), el.back];
+    const handles = [el.grip, sheetMini, el.listView.querySelector('.list-toolbar'), el.detailBar];
     const onDown = (e) => {
       if (!MOBILE.matches) return;
-      if (e.target.closest('select, input, label, .sheet-min-btn') && e.currentTarget !== el.grip) return;
+      if (e.target.closest('select, input, label, .sheet-min-btn, .nearby-nav, .detail-close, .back-btn') && e.currentTarget !== el.grip) return;
       active = true; moved = false;
       startY = lastY = e.clientY; lastT = performance.now(); vel = 0;
       startVisible = snapHeights()[state.sheet];
@@ -670,7 +799,6 @@
       el.panel.classList.remove('dragging');
       const s = snapHeights();
       if (!moved) {
-        // 손잡이를 톡 누르면 한 단계씩 열기
         if (e.currentTarget === sheetMini) setSheet('half');
         else if (e.currentTarget === el.grip) setSheet(state.sheet === 'peek' ? 'half' : state.sheet === 'half' ? 'full' : 'half');
         else setSheet(state.sheet);
@@ -692,7 +820,6 @@
     }
   })();
 
-  // 위쪽 막대 높이를 CSS 변수로 (모바일 지도 컨트롤 위치용)
   new ResizeObserver(() => {
     const b = el.topbar.getBoundingClientRect().bottom;
     document.documentElement.style.setProperty('--top-h', MOBILE.matches ? `${Math.round(b)}px` : '0px');

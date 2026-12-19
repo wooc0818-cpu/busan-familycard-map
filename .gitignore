@@ -6,3 +6,4 @@ preview.html
 data/*.xlsx
 data/merchants_nam_busanjin.json
 인수인계_Gemini.md
+scripts/terminal_tool.py
