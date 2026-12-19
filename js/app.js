@@ -33,7 +33,7 @@
     terms: [],          // 검색어 조각 (공백 제거·소문자)
     rawTerms: [],       // 강조 표시용 원래 검색어 조각
     sort: 'name',
-    inView: false,
+    inView: true, // 기본: 지도 화면 안 업체만 목록에
     me: null,           // { lat, lng, acc }
     selectedId: null,
     sheet: 'peek',
