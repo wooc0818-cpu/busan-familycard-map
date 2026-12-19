@@ -1,0 +1,56 @@
+# 매달 1일 오전 9시(한국 시간)에 부산시 공식 오픈API로 참여업체 목록을 받아
+# data/merchants.json 을 고치고, 바뀐 게 있으면 저장(→ GitHub Pages 자동 반영)합니다.
+# Actions 탭에서 "Run workflow" 버튼으로 바로 돌릴 수도 있습니다.
+name: 참여업체 자료 업데이트
+
+on:
+  schedule:
+    - cron: "0 0 1 * *"   # 매달 1일 00:00 UTC = 09:00 KST
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "빠지는 업체가 많아도 저장(안전장치 무시)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 목록 받아 비교·반영
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+        run: |
+          if [ -z "$DATA_GO_KR_KEY" ]; then
+            echo "::warning::저장소 Settings → Secrets에 DATA_GO_KR_KEY(공공데이터포털 인증키)를 넣어야 업데이트됩니다."
+            exit 0
+          fi
+          python3 scripts/update_merchants.py ${{ inputs.force && '--force' || '' }}
+
+      - name: 바뀐 게 있으면 저장
+        run: |
+          if git diff --quiet -- data/merchants.json; then
+            echo "바뀐 내용 없음"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/merchants.json
+          git commit -m "참여업체 자료 업데이트 ($(TZ=Asia/Seoul date +%F))"
+          git push
+          # 사이트 다시 만들기 요청(자동으로 시작되지 않는 경우 대비)
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null || true
+        env:
+          GH_TOKEN: ${{ github.token }}
