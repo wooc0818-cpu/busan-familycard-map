@@ -149,6 +149,21 @@ def s(v) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()
 
 
+def text(v) -> str:
+    """여러 줄 글: API의 줄바꿈 표시(!R!!N!)를 진짜 줄바꿈으로, 줄마다 공백 정리."""
+    t = str(v or "").replace("!R!!N!", "\n").replace("!R!", "\n").replace("!N!", "\n")
+    t = t.replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(x for x in (s(line) for line in t.split("\n")) if x)
+
+
+def url_key(u: str) -> str:
+    """홈페이지 비교용: 'https://www.a.com/' 와 'a.com' 을 같게 본다."""
+    return re.sub(r"^(https?:)?/*(www\.)?", "", s(u).lower()).rstrip("/")
+
+
+EMPTY_HOME = {"", "-", "없음", "http://", "https://", "x", "none"}
+
+
 def clean_address(addr: str) -> str:
     """'부산광역시 남구 용호로 42 (용호동) 2층' → '부산광역시 남구 용호로 42'"""
     a = re.sub(r"\(.*?\)", " ", addr)
@@ -187,8 +202,10 @@ def to_record(it: dict) -> dict | None:
     addr = s(it.get("cpAddr"))
     code, cat = category_of(it.get("cpClass"))
     home = s(it.get("cpHome"))
-    if home.lower() in ("http://", "https://", "-"):
+    if home.lower() in EMPTY_HOME:
         home = ""
+    elif re.match(r"^https?:/?(?!/)", home, re.I):
+        home = re.sub(r"^(https?):/*", r"\1://", home, flags=re.I)  # 'https:blog...' 고치기
     return {
         "name": name,
         "district": s(it.get("cpHgu")),
@@ -197,7 +214,7 @@ def to_record(it: dict) -> dict | None:
         "address": addr,
         "clean_address": clean_address(addr),
         "phone": s(it.get("cpTel")),
-        "benefit": s(it.get("cpWoo")),
+        "benefit": text(it.get("cpWoo")),
         "homepage": home,
     }
 
@@ -238,6 +255,21 @@ def geocode(rec: dict, kakao_key: str | None) -> tuple[float | None, float | Non
 TEXT_FIELDS = ("district", "category_code", "category", "address", "phone", "benefit", "homepage")
 
 
+def keep_old_when_same(m: dict, r: dict) -> dict:
+    """API 쪽 값이 비었거나 표기만 다르면 지금 자료의 값을 그대로 둔다.
+    (API는 휴대폰 번호를 빈칸으로 주고, 줄바꿈·홈페이지 표기가 들쭉날쭉함)"""
+    r = dict(r)
+    for f in ("phone", "benefit", "homepage"):
+        old, new = s(m.get(f)), s(r[f])
+        if old and not new:
+            r[f] = m[f]
+        elif old == new:
+            r[f] = m[f]
+    if url_key(m.get("homepage", "")) == url_key(r["homepage"]):
+        r["homepage"] = m.get("homepage", "")
+    return r
+
+
 def merge(old: list[dict], new: list[dict], kakao_key: str | None):
     by_addr: dict[str, list[dict]] = {}
     by_dist: dict[str, list[dict]] = {}
@@ -262,6 +294,7 @@ def merge(old: list[dict], new: list[dict], kakao_key: str | None):
         nm = norm(r["name"]) + "|"
         m = take(by_addr.get(nm + norm(r["address"]))) or take(by_addr.get(nm + norm(r["clean_address"])))
         if m:
+            r = keep_old_when_same(m, r)
             changed = [f for f in TEXT_FIELDS if s(m.get(f)) != s(r[f])]
             rec = {**m, **r}
             if s(m.get("address")) == s(r["address"]) and m.get("clean_address"):
@@ -278,6 +311,7 @@ def merge(old: list[dict], new: list[dict], kakao_key: str | None):
         if len(cands) == 1:
             m = cands[0]
             used.add(m["id"])
+            r = keep_old_when_same(m, r)
             lat, lng, kind = geocode(r, kakao_key)
             rec = {**m, **r, "lat": lat, "lng": lng, "geocode_type": kind, "geocode_score": None}
             if lat is None and kakao_key is None:
