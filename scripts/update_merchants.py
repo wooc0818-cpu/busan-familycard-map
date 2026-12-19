@@ -263,8 +263,10 @@ def keep_old_when_same(m: dict, r: dict) -> dict:
         old, new = s(m.get(f)), s(r[f])
         if old and not new:
             r[f] = m[f]
-        elif old == new:
-            r[f] = m[f]
+        elif old.lower() == new.lower():
+            r[f] = m[f]  # 같거나 영어 대소문자만 다름(API는 500ml → 500ML)
+    if s(m.get("address")).lower() == s(r["address"]).lower():
+        r["address"] = m["address"]
     if url_key(m.get("homepage", "")) == url_key(r["homepage"]):
         r["homepage"] = m.get("homepage", "")
     return r
