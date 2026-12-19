@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#7B4AFF" />
+  <meta name="description" content="부산광역시 다자녀 가족사랑카드 참여업체와 우대혜택을 내 위치 주변에서 지도로 찾아보세요." />
+  <title>부산 가족사랑카드 참여업체 지도</title>
+
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" crossorigin="" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app" class="app">
+
+    <!-- 위쪽: 제목 · 검색 · 필터 -->
+    <header id="topbar" class="topbar">
+      <div class="brand">
+        <p class="eyebrow">부산 다자녀 가족사랑카드</p>
+        <h1>참여업체 지도</h1>
+      </div>
+
+      <div class="search-row">
+        <label class="search" for="q">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" type="search" inputmode="search" autocomplete="off" enterkeyhint="search"
+                 placeholder="업체명 · 주소 · 혜택 검색" aria-label="업체명, 주소, 혜택으로 검색" />
+          <button id="q-clear" class="icon-btn small" type="button" aria-label="검색어 지우기" hidden>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </label>
+        <button id="locate-top" class="locate-btn" type="button" aria-label="내 위치로 이동">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>
+          <span>내 위치</span>
+        </button>
+      </div>
+
+      <div class="filter-block">
+        <div class="filter-head">
+          <span class="filter-label">구·군</span>
+          <button id="reset" class="text-btn" type="button" hidden>필터 초기화</button>
+        </div>
+        <div id="district-chips" class="chip-row" role="group" aria-label="구·군 필터"></div>
+      </div>
+      <div class="filter-block">
+        <div class="filter-head">
+          <span class="filter-label">업종</span>
+        </div>
+        <div id="category-chips" class="chip-row" role="group" aria-label="업종 필터"></div>
+      </div>
+    </header>
+
+    <!-- 목록 · 상세 패널 (모바일에서는 아래에서 끌어올리는 시트) -->
+    <aside id="panel" class="panel" aria-label="참여업체 목록">
+      <div id="sheet-grip" class="sheet-grip" aria-hidden="true"><span></span></div>
+
+      <section id="list-view" class="view">
+        <div class="list-toolbar">
+          <p class="count"><strong id="count">0</strong>곳</p>
+          <div class="toolbar-right">
+            <label class="toggle">
+              <input id="in-view" type="checkbox" />
+              <span>지도 화면 안만</span>
+            </label>
+            <select id="sort" aria-label="정렬">
+              <option value="name">이름순</option>
+              <option value="distance">가까운 순</option>
+            </select>
+          </div>
+        </div>
+        <p id="notice" class="notice" hidden></p>
+        <ul id="list" class="list" aria-live="polite"></ul>
+        <div id="list-more" class="list-more" aria-hidden="true"></div>
+        <footer class="source">
+          출처: <a href="https://familycard.busan.go.kr/bspc/cp/ptcptCmpList" target="_blank" rel="noopener">부산광역시 가족사랑카드 참여업체</a>
+          · 자료 기준일 <span id="updated">-</span><br />
+          혜택은 바뀔 수 있으니 방문 전 업체에 확인하세요.
+        </footer>
+      </section>
+
+      <section id="detail-view" class="view detail" hidden>
+        <button id="back" class="back-btn" type="button">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          목록
+        </button>
+        <div id="detail"></div>
+      </section>
+    </aside>
+
+    <main id="map" class="map" aria-label="참여업체 지도"></main>
+
+    <button id="locate-fab" class="fab" type="button" aria-label="내 위치로 이동">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>
+    </button>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="loading" class="loading">참여업체 정보를 불러오는 중…</div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" crossorigin=""></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# 앱에 필요 없는 로컬 전용 파일 (공개 저장소에 올리지 않음)
+.DS_Store
+.claude/
+README.md
+preview.html
+data/*.xlsx
+data/merchants_nam_busanjin.json
