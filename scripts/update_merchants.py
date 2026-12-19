@@ -405,8 +405,22 @@ def main() -> int:
     if not kakao:
         log("KAKAO_REST_KEY가 없어 새 업체는 좌표 없이(목록에만) 넣습니다.")
     merged, added, removed, moved, edited = merge(old, new, kakao)
+    # 예전에 좌표 없이 들어온 업체도, 카카오 키가 생기면 다시 찾아 본다
+    filled = 0
+    if kakao:
+        added_ids = {m["id"] for m in added}
+        retry = [m for m in merged if m.get("lat") is None and m["id"] not in added_ids]
+        if retry:
+            log(f"좌표 없는 기존 업체 {len(retry)}곳 위치 찾는 중…")
+        for m in retry:
+            lat, lng, kind = geocode(m, kakao)
+            if lat is not None:
+                m.update(lat=lat, lng=lng, geocode_type=kind, geocode_score=None)
+                filled += 1
     no_geo = [m for m in added if m.get("lat") is None]
     text = summary(added, removed, moved, edited, no_geo)
+    if filled:
+        text += f"\n\n- 좌표 없던 기존 업체 중 **{filled}곳** 위치를 찾아 지도에 추가"
     log("\n" + text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
@@ -415,7 +429,7 @@ def main() -> int:
     if len(removed) > len(old) * MAX_REMOVED and not a.force:
         log(f"\n빠지는 업체가 너무 많아({len(removed)}곳) 저장하지 않았습니다. 확인 후 --force 로 다시 실행하세요.")
         return 4
-    if not (added or removed or moved or edited):
+    if not (added or removed or moved or edited or filled):
         log("\n바뀐 내용이 없어 파일을 그대로 둡니다.")
         return 0
     if a.dry_run:
