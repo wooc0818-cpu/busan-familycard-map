@@ -64,12 +64,12 @@ def log(msg: str) -> None:
 
 
 # ───────────────────────── 받기 ─────────────────────────
-def http_json(url: str, headers: dict | None = None, retries: int = 3) -> object:
+def http_json(url: str, headers: dict | None = None, retries: int = 5) -> object:
     last = None
     for i in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=90) as r:
                 body = r.read().decode("utf-8", errors="replace")
             try:
                 return json.loads(body)
@@ -80,7 +80,8 @@ def http_json(url: str, headers: dict | None = None, retries: int = 3) -> object
             last = e
             if isinstance(e, RuntimeError) and "SERVICE_KEY" in str(e):
                 break
-            time.sleep(2 * (i + 1))
+            log(f"  다시 시도 {i + 1}/{retries}: {e}")
+            time.sleep(10 * (i + 1))
     raise RuntimeError(f"요청 실패: {last}")
 
 
@@ -332,12 +333,17 @@ def merge(old: list[dict], new: list[dict], kakao_key: str | None):
     return out, added, removed, moved, edited
 
 
+def today_kst() -> str:
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
+
+
 def build_meta(old_meta: dict, ms: list[dict]) -> dict:
     meta = dict(old_meta)
-    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date().isoformat()
+    today = today_kst()
     meta.update(
         source_url="https://www.data.go.kr/data/15034075/openapi.do",
         updated_at=today,
+        checked_at=today,
         total_count=len(ms),
         geocoded_count=sum(1 for m in ms if m.get("lat") is not None),
         point_address_count=sum(1 for m in ms if m.get("geocode_type") == "PointAddress"),
@@ -429,11 +435,17 @@ def main() -> int:
     if len(removed) > len(old) * MAX_REMOVED and not a.force:
         log(f"\n빠지는 업체가 너무 많아({len(removed)}곳) 저장하지 않았습니다. 확인 후 --force 로 다시 실행하세요.")
         return 4
-    if not (added or removed or moved or edited or filled):
-        log("\n바뀐 내용이 없어 파일을 그대로 둡니다.")
-        return 0
     if a.dry_run:
         log("\n--dry-run: 파일은 고치지 않았습니다.")
+        return 0
+    if not (added or removed or moved or edited or filled):
+        # 바뀐 업체는 없어도 '확인한 날짜'만 남겨 앱에서 자동 업데이트가 돌았는지 보이게 함
+        if current.get("meta", {}).get("checked_at") != today_kst():
+            current.setdefault("meta", {})["checked_at"] = today_kst()
+            data_path.write_text(json.dumps(current, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            log("\n바뀐 업체가 없어 확인 날짜만 기록했습니다.")
+        else:
+            log("\n바뀐 내용이 없어 파일을 그대로 둡니다.")
         return 0
 
     out = {"meta": build_meta(current.get("meta", {}), merged), "merchants": merged}

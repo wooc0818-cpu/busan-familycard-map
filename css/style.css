@@ -88,6 +88,18 @@ a { color: inherit; }
   text-wrap: balance;
 }
 
+.data-date {
+  margin: 6px 0 0;
+  font-size: 13px; font-weight: 600; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.data-date::before {
+  content: ""; display: inline-block; vertical-align: middle;
+  width: 7px; height: 7px; margin: -2px 6px 0 0; border-radius: 50%;
+  background: var(--primary);
+}
+.list-date { display: none; }
+
 .search-row { display: flex; gap: 8px; align-items: center; }
 .search {
   flex: 1; min-width: 0;
@@ -458,6 +470,10 @@ mark { background: var(--primary-soft); color: var(--heading); border-radius: 3p
   .back-btn { border-top: 0; padding: 6px 12px 10px; }
   .item { padding: 13px 16px; }
   .notice { margin: 10px 16px 0; }
+  .list-date {
+    display: block; margin: 0; padding: 8px 16px;
+    font-size: 12px; background: var(--primary-soft); color: var(--heading);
+  }
   .d-body { padding: 16px 16px 0; }
   .d-name { font-size: 22px; }
   .source { padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px)); }

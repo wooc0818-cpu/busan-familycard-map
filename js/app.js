@@ -152,6 +152,19 @@
   }
 
   /* ───────── 데이터 ───────── */
+  // 2026-12-19 → 2026.12.19
+  const dotDate = (s) => (s ? String(s).slice(0, 10).replace(/-/g, '.') : '');
+
+  // 자료가 마지막으로 바뀐 날짜와, 자동 업데이트가 마지막으로 확인한 날짜를 함께 보여 줌
+  function showDataDate(meta) {
+    const updated = dotDate(meta.updated_at);
+    const checked = dotDate(meta.checked_at);
+    let text = updated ? `최신 업데이트 ${updated}` : '업데이트 날짜 정보 없음';
+    if (checked && checked !== updated) text += ` · 마지막 확인 ${checked}`;
+    text += ' · 매달 1일 자동 확인';
+    document.querySelectorAll('.js-data-date').forEach((n) => { n.textContent = text; });
+  }
+
   async function load() {
     let json;
     try {
@@ -164,6 +177,7 @@
       return;
     }
     el.updated.textContent = json.meta?.updated_at ?? '-';
+    showDataDate(json.meta || {});
 
     state.all = json.merchants.map((m) => {
       const item = {
@@ -608,7 +622,7 @@
     const full = el.panel.getBoundingClientRect().height || window.innerHeight - 40;
     return {
       min: 48,
-      peek: 82,
+      peek: 114, // 개수·정렬 줄 + '최신 업데이트' 날짜 줄까지 보이게
       half: Math.round(Math.min(window.innerHeight * 0.46, full)),
       full: Math.round(full),
     };
