@@ -18,6 +18,7 @@
     list: $('list'), more: $('list-more'), count: $('count'), sort: $('sort'), inView: $('in-view'),
     notice: $('notice'), updated: $('updated'),
     locateTop: $('locate-top'), locateFab: $('locate-fab'),
+    filterToggle: $('filter-toggle'), filterBadge: $('filter-badge'),
     toast: $('toast'), loading: $('loading'),
   };
 
@@ -249,7 +250,21 @@
     paintChips(el.cChips, state.categories, cCount);
     const active = state.districts.size || state.categories.size || state.terms.length;
     el.reset.hidden = !active;
+    // 모바일 필터 버튼: 고른 칩 수를 배지로
+    const picked = state.districts.size + state.categories.size;
+    el.filterBadge.textContent = String(picked);
+    el.filterBadge.hidden = picked === 0;
+    el.filterToggle.classList.toggle('active', picked > 0);
   }
+
+  /* ───────── 모바일 필터 접기 ───────── */
+  function setFilters(open) {
+    el.topbar.classList.toggle('open', open);
+    el.filterToggle.setAttribute('aria-expanded', String(open));
+    el.filterToggle.setAttribute('aria-label', open ? '필터 접기' : '필터 펼치기');
+  }
+  el.filterToggle.addEventListener('click', () => setFilters(!el.topbar.classList.contains('open')));
+  function collapseFilters() { if (MOBILE.matches) setFilters(false); }
   function paintChips(row, set, counts) {
     let total = 0;
     counts.forEach((n) => { total += n; });
@@ -428,6 +443,7 @@
   function select(id, { from = 'list' } = {}) {
     const m = state.byId.get(id);
     if (!m) return;
+    collapseFilters();
     const wasDetail = !el.detailView.hidden;
     if (!wasDetail) state.listScroll = el.listView.scrollTop;
     state.selectedId = id;
@@ -528,6 +544,8 @@
     state.inView = el.inView.checked;
     renderList();
   });
+  // 모바일: 지도를 끌거나 누르면 펼친 필터를 접어 지도를 넓게
+  map.on('dragstart click', collapseFilters);
   map.on('moveend', debounce(() => { if (state.inView && el.detailView.hidden) renderList(); }, 120));
 
   /* ───────── 내 위치 ───────── */

@@ -127,6 +127,7 @@ a { color: inherit; }
 .locate-btn.busy .ico, .fab.busy .ico { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.filter-toggle { display: none; }
 .filter-block { margin-top: 12px; }
 .filter-head {
   display: flex; justify-content: space-between; align-items: center;
@@ -378,9 +379,34 @@ mark { background: var(--primary-soft); color: var(--heading); border-radius: 3p
   }
   .brand { display: none; }
   .locate-btn { display: none; }
+  .topbar { padding: 8px; }
   .search { height: 44px; }
+
+  /* 필터 접기: 기본은 검색창만, 버튼을 누르면 칩 두 줄이 펼쳐짐 */
+  .filter-toggle {
+    display: inline-flex; align-items: center; gap: 5px; flex: none;
+    position: relative;
+    height: 44px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 14px;
+    background: var(--surface); color: var(--heading);
+    font-size: 14px; font-weight: 700; white-space: nowrap;
+  }
+  .filter-toggle .ico { width: 18px; height: 18px; }
+  .filter-toggle.active { border-color: var(--primary); color: var(--primary); }
+  .filter-toggle[aria-expanded="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .filter-badge {
+    display: inline-grid; place-items: center;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+    background: var(--primary); color: #fff;
+    font-size: 11px; font-weight: 800; line-height: 1;
+  }
+  .filter-toggle[aria-expanded="true"] .filter-badge { background: #fff; color: var(--primary); }
+  .filters { display: none; }
+  .topbar.open .filters { display: block; }
+
   .filter-block { margin-top: 8px; }
-  .filter-head { display: none; }
+  .filter-head { margin-bottom: 4px; padding: 0 2px; }
+  .filter-label { font-size: 12px; }
   .chip-row { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
   .chip { height: 32px; padding: 0 11px; font-size: 13.5px; }
   .chip-row .row-label {
