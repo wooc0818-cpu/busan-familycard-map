@@ -1,0 +1,26 @@
+{
+  "name": "부산 가족사랑카드 참여업체 지도",
+  "short_name": "가족사랑카드",
+  "description": "부산광역시 다자녀 가족사랑카드 참여업체와 우대혜택을 내 위치 주변에서 지도로 찾아보세요.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F5F7",
+  "theme_color": "#7B4AFF",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
